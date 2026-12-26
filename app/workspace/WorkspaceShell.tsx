@@ -13,14 +13,15 @@ import {
   Plug,
   Search,
   Settings,
+  Users,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/app/shared/lib/supabase";
-import { listChats, type ChatSummary } from "@/app/chat/lib/api";
+import { apiFetch, listChats, type ChatSummary } from "@/app/chat/lib/api";
 import styles from "./workspace.module.css";
 
-type ActiveSection = "chat" | "projects" | "notifications" | "connectors" | "settings" | "plans";
+type ActiveSection = "chat" | "groups" | "projects" | "notifications" | "connectors" | "settings" | "plans";
 
 type WorkspaceShellProps = {
   active: ActiveSection;
@@ -32,6 +33,7 @@ type WorkspaceShellProps = {
 
 const NAV = [
   { id: "chat", label: "Chat nuevo", href: "/chat", icon: MessageSquarePlus },
+  { id: "groups", label: "Chats grupales", href: "/groups", icon: Users },
   { id: "projects", label: "Proyectos", href: "/projects", icon: Folder },
   { id: "notifications", label: "Notificaciones", href: "/notifications", icon: Bell },
   { id: "connectors", label: "Conectores", href: "/connectors", icon: Plug },
@@ -41,6 +43,7 @@ export function WorkspaceShell({ active, title, actions, children, currentChatId
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [recentChats, setRecentChats] = useState<ChatSummary[]>([]);
+  const [businessAccess, setBusinessAccess] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -56,6 +59,12 @@ export function WorkspaceShell({ active, title, actions, children, currentChatId
         return;
       }
       setEmail(data.session.user.email ?? "");
+      try {
+        const current = await apiFetch<{ user?: { plan?: string } }>("/auth/me");
+        if (alive) setBusinessAccess(current.user?.plan?.toLowerCase() === "business");
+      } catch {
+        if (alive) setBusinessAccess(false);
+      }
       try {
         const chats = await listChats();
         if (alive) setRecentChats(chats);
@@ -126,7 +135,7 @@ export function WorkspaceShell({ active, title, actions, children, currentChatId
         ) : null}
 
         <nav className={styles.navigation} aria-label="Navegación principal">
-          {NAV.map((item) => {
+          {NAV.filter((item) => item.id !== "groups" || businessAccess).map((item) => {
             const Icon = item.icon;
             return (
               <Link
