@@ -264,7 +264,7 @@ export function GroupsApp() {
           <header className={styles.conversationHeader}>
             <div className={styles.groupAvatarLarge}><Users size={19} /></div>
             <div className={styles.conversationTitle}><h2>{selectedGroup.title}</h2><span>{members.length || selectedGroup.membersCount} miembros · Grupo privado</span></div>
-            <button type="button" className={styles.inviteButton} disabled={working || members.length >= selectedGroup.max_members} onClick={() => void handleInvite()}>{working ? <Loader2 className={styles.spin} size={15} /> : <Plus size={16} />}Invitar</button>
+            <button type="button" className={styles.inviteButton} disabled={working || loadingConversation || Boolean(conversationError) || members.length >= selectedGroup.max_members} onClick={() => void handleInvite()}>{working ? <Loader2 className={styles.spin} size={15} /> : <Plus size={16} />}Invitar</button>
           </header>
           <div className={styles.membersStrip}><Users size={14} /><div className={styles.memberAvatars}>{members.slice(0, 6).map((member) => <span key={member.user_id} className={styles.memberAvatar} title={member.display_name}>{initials(member.display_name)}</span>)}</div>
             <span>{members.map((member) => member.display_name).join(", ") || "Integrantes del grupo"}</span><strong>{members.length}/{selectedGroup.max_members}</strong>
