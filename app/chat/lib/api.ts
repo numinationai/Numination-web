@@ -225,8 +225,9 @@ export async function streamChatMessage(
     try { await reader.cancel(); } catch { /* Stream already closed. */ }
   }
 
-  if (!completed) throw new Error("El flujo terminó sin un evento final.");
-  return completed;
+  const finalPayload = completed as AiChatStreamDone | null;
+  if (finalPayload === null) throw new Error("El flujo terminó sin un evento final.");
+  return finalPayload;
 }
 
 export async function queueChatMessage(
