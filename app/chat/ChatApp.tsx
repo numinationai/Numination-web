@@ -7,10 +7,9 @@ import { WorkspaceShell } from "@/app/workspace/WorkspaceShell";
 import { supabase } from "@/app/shared/lib/supabase";
 import {
   createChat,
-  getChatAiJob,
   isValidChatId,
   listMessages,
-  queueChatMessage,
+  streamChatMessage,
   type ChatMessage,
 } from "./lib/api";
 import styles from "./chat.module.css";
@@ -193,55 +192,34 @@ export function ChatApp() {
         window.dispatchEvent(new Event("numination:chats-updated"));
       }
 
-      const queued = await queueChatMessage(content, chatId);
-      queueAccepted = true;
       if (sequence !== sendSequenceRef.current) return;
-
       setMessages((previous) => [
         ...previous,
         { id: tempAssistantId, role: "assistant", content: "" },
       ]);
 
-      const startedAt = Date.now();
-      let job = await getChatAiJob(queued.jobId);
-
-      while (job.status === "queued" || job.status === "processing") {
-        if (sequence !== sendSequenceRef.current) return;
-
-        if (job.streamText) {
-          const streamed = job.streamText;
+      const completed = await streamChatMessage(
+        content,
+        chatId,
+        (delta) => {
+          if (sequence !== sendSequenceRef.current) return;
           setMessages((previous) =>
             previous.map((message) =>
               message.id === tempAssistantId
-                ? { ...message, content: streamed }
+                ? { ...message, content: message.content + delta }
                 : message,
             ),
           );
-        }
+        },
+        () => { queueAccepted = true; },
+      );
 
-        if (Date.now() - startedAt > 180_000) {
-          throw new Error("La respuesta sigue en proceso. Vuelve a abrir este chat para consultar el resultado.");
-        }
-
-        const pollDelay = Math.max(
-          700,
-          Math.min(3000, job.pollAfterMs ?? queued.pollAfterMs ?? 1500),
-        );
-        await wait(pollDelay);
-        job = await getChatAiJob(queued.jobId);
-      }
-
-      if (job.status !== "completed") {
-        queueAccepted = false;
-        throw new Error(job.error?.message || "No se pudo completar la respuesta.");
-      }
-
-      const finalText = job.result?.response || job.streamText || "";
-      if (finalText) {
+      if (sequence !== sendSequenceRef.current) return;
+      if (completed.response) {
         setMessages((previous) =>
           previous.map((message) =>
             message.id === tempAssistantId
-              ? { ...message, content: finalText }
+              ? { ...message, content: completed.response || "" }
               : message,
           ),
         );
@@ -253,7 +231,7 @@ export function ChatApp() {
           setMessages(updatedMessages);
         }
       } catch {
-        // Mantener la respuesta final devuelta por la cola si falla la lectura del historial.
+        // Mantener la respuesta final si falla la lectura del historial.
       }
 
       if (looksLikeCodingRequest(content)) setCoderHandoffPrompt(content);
