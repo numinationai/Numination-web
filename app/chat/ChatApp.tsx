@@ -27,10 +27,6 @@ function looksLikeCodingRequest(prompt: string) {
   return action && context;
 }
 
-function wait(ms: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
-}
-
 export function ChatApp() {
   const router = useRouter();
   const searchParams = useSearchParams();
