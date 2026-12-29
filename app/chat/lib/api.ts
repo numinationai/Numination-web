@@ -127,6 +127,106 @@ export type AiChatJob = {
   error?: { code?: string; message?: string } | null;
 };
 
+export type AiChatStreamDone = {
+  response?: string;
+  userMessageId?: string;
+  assistantMessageId?: string;
+  remainingCredits?: number;
+  sources?: Array<{ title?: string; url?: string }>;
+};
+
+export async function streamChatMessage(
+  prompt: string,
+  chatId: string,
+  onToken: (delta: string) => void,
+  onStarted?: () => void,
+): Promise<AiChatStreamDone> {
+  const id = requireChatId(chatId);
+  const access = await token();
+  if (!access) throw new Error("UNAUTHENTICATED");
+
+  const headers = new Headers({
+    Accept: "text/event-stream",
+    Authorization: `Bearer ${access}`,
+    "Content-Type": "application/json",
+  });
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (key) headers.set("apikey", key);
+
+  const response = await fetch(`${apiBase()}/ai/chat/stream`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      prompt,
+      mode: "chat",
+      overthink: false,
+      webSearch: false,
+      chatId: id,
+    }),
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(String(body.error || body.message || response.statusText));
+  }
+  if (!response.body) throw new Error("El servidor no abrió el flujo de respuesta.");
+  onStarted?.();
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let eventName = "message";
+  let dataLines: string[] = "";
+  let completed: AiChatStreamDone | null = null;
+
+  const processFrame = (frame: string) => {
+    let name = "message";
+    const data: string[] = [];
+    for (const line of frame.split("\\n")) {
+      if (line.startsWith("event:")) name = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+    }
+    if (!data.length) return;
+    let payload: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(data.join("\\n"));
+      payload = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
+    } catch {
+      payload = {};
+    }
+    if (name === "token") {
+      const delta = typeof payload.delta === "string" ? payload.delta : "";
+      if (delta) onToken(delta);
+    } else if (name === "done") {
+      completed = payload as AiChatStreamDone;
+    } else if (name === "error") {
+      throw new Error(String(payload.error || "La generación se interrumpió."));
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\\r\\n/g, "\\n");
+      let boundary = buffer.indexOf("\\n\\n");
+      while (boundary >= 0) {
+        processFrame(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\\n\\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) processFrame(buffer);
+  } finally {
+    try { await reader.cancel(); } catch { /* Stream already closed. */ }
+  }
+
+  if (!completed) throw new Error("El flujo terminó sin un evento final.");
+  return completed;
+}
+
 export async function queueChatMessage(
   prompt: string,
   chatId: string,
