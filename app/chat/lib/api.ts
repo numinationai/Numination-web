@@ -147,13 +147,13 @@ export async function streamChatMessage(
 
   const headers = new Headers({
     Accept: "text/event-stream",
-    Authorization: \`Bearer \${access}\`,
+    Authorization: `Bearer ${access}`,
     "Content-Type": "application/json",
   });
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (key) headers.set("apikey", key);
 
-  const response = await fetch(\`\${apiBase()}/ai/chat/stream\`, {
+  const response = await fetch(`${apiBase()}/ai/chat/stream`, {
     method: "POST",
     headers,
     body: JSON.stringify({
